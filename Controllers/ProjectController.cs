@@ -1,12 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using TaskManager.Models;
 using TaskManager.Models.Enums;
 using TaskManager.Services;
 using TaskManager.ViewModels;
-
+using Microsoft.EntityFrameworkCore;
 namespace TaskManager.Controllers;
 
 /// <summary>

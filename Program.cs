@@ -1,22 +1,30 @@
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using TaskManager.Data;
+using MongoDB.Driver;
 using TaskManager.Models;
 using TaskManager.Services;
+using Microsoft.EntityFrameworkCore;
+using TaskManager.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container
+// Ajouter les services MVC
 builder.Services.AddControllersWithViews();
 
-// Configure Entity Framework with SQLite
+// MongoDB connection
+var mongoConnectionString = builder.Configuration.GetConnectionString("MongoDb") ?? "mongodb://localhost:27017";
+builder.Services.AddSingleton<IMongoClient>(s => new MongoClient(mongoConnectionString));
+builder.Services.AddScoped(s =>
+{
+    var client = s.GetRequiredService<IMongoClient>();
+    return client.GetDatabase("TaskManager");
+});
+
+// Identity avec SQLite (plus simple pour Identity)
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlite("Data Source=TaskManager.db"));
 
-// Configure Identity
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
-    // Password settings
     options.Password.RequireDigit = false;
     options.Password.RequireLowercase = false;
     options.Password.RequireNonAlphanumeric = false;
@@ -24,20 +32,19 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     options.Password.RequiredLength = 4;
     options.Password.RequiredUniqueChars = 0;
 
-    // User settings
     options.User.RequireUniqueEmail = true;
 })
 .AddEntityFrameworkStores<ApplicationDbContext>()
 .AddDefaultTokenProviders();
 
-// Configure authentication
+// Cookie auth
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/Auth/Login";
     options.AccessDeniedPath = "/Auth/AccessDenied";
 });
 
-// Register services
+// Services personnalisés
 builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<ITaskService, TaskService>();
 builder.Services.AddScoped<IReportService, ReportService>();
@@ -45,7 +52,7 @@ builder.Services.AddHttpContextAccessor();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline
+// Middleware
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
@@ -56,28 +63,32 @@ app.UseHttpsRedirection();
 app.UseStaticFiles();
 
 app.UseRouting();
-
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}");
+    pattern: "{controller=Home}/{action=Index}/{id?}"
+);
 
-// Seed database
+// Seed la base de données avec les utilisateurs par défaut
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
     try
     {
-        await SeedData.Initialize(services);
+        // Récupérer les services nécessaires pour SeedData
+        var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
+        var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+        
+        // Initialiser les données de seed
+        await SeedData.Initialize(services, userManager, roleManager);
     }
     catch (Exception ex)
     {
         var logger = services.GetRequiredService<ILogger<Program>>();
-        logger.LogError(ex, "An error occurred seeding the database.");
+        logger.LogError(ex, "Erreur lors du seed de la base de données.");
     }
 }
 
 app.Run();
-

@@ -1,13 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using TaskManager.Data;
 using TaskManager.Models;
 using TaskManager.Models.Enums;
 using TaskManager.Services;
 using TaskManager.ViewModels;
 using TaskStatus = TaskManager.Models.Enums.TaskStatus;
+using Microsoft.EntityFrameworkCore;
 
 namespace TaskManager.Controllers;
 
@@ -22,18 +21,15 @@ public class TaskController : Controller
     private readonly ITaskService _taskService;
     private readonly IProjectService _projectService;
     private readonly UserManager<ApplicationUser> _userManager;
-    private readonly ApplicationDbContext _context;
 
     public TaskController(
         ITaskService taskService,
         IProjectService projectService,
-        UserManager<ApplicationUser> userManager,
-        ApplicationDbContext context)
+        UserManager<ApplicationUser> userManager)
     {
         _taskService = taskService;
         _projectService = projectService;
         _userManager = userManager;
-        _context = context;
     }
 
     // GET: Task
@@ -58,12 +54,12 @@ public class TaskController : Controller
         {
             // Show all tasks user can access
             var projects = await _projectService.GetProjectsByUserAsync(user.Id);
-            var projectIds = projects.Select(p => p.Id).ToList();
-            tasks = await _context.Tasks
-                .Include(t => t.AssignedUser)
-                .Include(t => t.Project)
-                .Where(t => projectIds.Contains(t.ProjectId))
-                .ToListAsync();
+            tasks = new List<TaskItem>();
+            foreach (var project in projects)
+            {
+                var projectTasks = await _taskService.GetTasksByProjectAsync(project.Id);
+                tasks.AddRange(projectTasks);
+            }
         }
 
         return View(tasks);
@@ -138,7 +134,7 @@ public class TaskController : Controller
         var projects = await _projectService.GetProjectsByUserAsync(user.Id);
         ViewBag.Projects = projects;
         // Only show MEMBER role users for task assignment
-        ViewBag.Users = await _context.Users
+        ViewBag.Users = await _userManager.Users
             .Where(u => u.Role == Role.MEMBER)
             .OrderBy(u => u.Email)
             .ToListAsync();
@@ -165,7 +161,7 @@ public class TaskController : Controller
             var projects = await _projectService.GetProjectsByUserAsync(user.Id);
             ViewBag.Projects = projects;
             // Only show MEMBER role users for task assignment
-            ViewBag.Users = await _context.Users
+            ViewBag.Users = await _userManager.Users
                 .Where(u => u.Role == Role.MEMBER)
                 .OrderBy(u => u.Email)
                 .ToListAsync();
@@ -217,7 +213,7 @@ public class TaskController : Controller
         var projects = await _projectService.GetProjectsByUserAsync(user.Id);
         ViewBag.Projects = projects;
         // Only show MEMBER role users for task assignment
-        ViewBag.Users = await _context.Users
+        ViewBag.Users = await _userManager.Users
             .Where(u => u.Role == Role.MEMBER)
             .OrderBy(u => u.Email)
             .ToListAsync();
@@ -281,7 +277,7 @@ public class TaskController : Controller
             var projects = await _projectService.GetProjectsByUserAsync(user.Id);
             ViewBag.Projects = projects;
             // Only show MEMBER role users for task assignment
-            ViewBag.Users = await _context.Users
+            ViewBag.Users = await _userManager.Users
                 .Where(u => u.Role == Role.MEMBER)
                 .OrderBy(u => u.Email)
                 .ToListAsync();
@@ -362,4 +358,3 @@ public class TaskController : Controller
         return RedirectToAction(nameof(Kanban), new { projectId });
     }
 }
-

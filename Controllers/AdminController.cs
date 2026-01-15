@@ -1,10 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using TaskManager.Data;
 using TaskManager.Models;
 using TaskManager.Models.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace TaskManager.Controllers;
 
@@ -16,12 +15,10 @@ namespace TaskManager.Controllers;
 public class AdminController : Controller
 {
     private readonly UserManager<ApplicationUser> _userManager;
-    private readonly ApplicationDbContext _context;
 
-    public AdminController(UserManager<ApplicationUser> userManager, ApplicationDbContext context)
+    public AdminController(UserManager<ApplicationUser> userManager)
     {
         _userManager = userManager;
-        _context = context;
     }
 
     // GET: Admin/Users
@@ -128,4 +125,3 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Users));
     }
 }
-

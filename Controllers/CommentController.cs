@@ -1,8 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using TaskManager.Data;
+using MongoDB.Driver;
 using TaskManager.Models;
 using TaskManager.Services;
 
@@ -15,16 +14,16 @@ namespace TaskManager.Controllers;
 [Authorize]
 public class CommentController : Controller
 {
-    private readonly ApplicationDbContext _context;
+    private readonly IMongoDatabase _database;
     private readonly IProjectService _projectService;
     private readonly UserManager<ApplicationUser> _userManager;
 
     public CommentController(
-        ApplicationDbContext context,
+        IMongoDatabase database,
         IProjectService projectService,
         UserManager<ApplicationUser> userManager)
     {
-        _context = context;
+        _database = database;
         _projectService = projectService;
         _userManager = userManager;
     }
@@ -42,9 +41,7 @@ public class CommentController : Controller
             return RedirectToAction("Details", "Task", new { id = taskId });
         }
 
-        var task = await _context.Tasks
-            .Include(t => t.Project)
-            .FirstOrDefaultAsync(t => t.Id == taskId);
+        var task = await _database.GetCollection<TaskItem>("Tasks").Find(t => t.Id == taskId).FirstOrDefaultAsync();
 
         if (task == null)
         {
@@ -60,13 +57,13 @@ public class CommentController : Controller
 
         var comment = new Comment
         {
+            Id = Guid.NewGuid(),
             Content = content,
             AuthorId = user.Id,
             TaskId = taskId
         };
 
-        _context.Comments.Add(comment);
-        await _context.SaveChangesAsync();
+        await _database.GetCollection<Comment>("Comments").InsertOneAsync(comment);
 
         return RedirectToAction("Details", "Task", new { id = taskId });
     }
@@ -79,9 +76,7 @@ public class CommentController : Controller
         var user = await _userManager.GetUserAsync(User);
         if (user == null) return RedirectToAction("Login", "Auth");
 
-        var comment = await _context.Comments
-            .Include(c => c.Task)
-            .FirstOrDefaultAsync(c => c.Id == id);
+        var comment = await _database.GetCollection<Comment>("Comments").Find(c => c.Id == id).FirstOrDefaultAsync();
 
         if (comment == null)
         {
@@ -95,10 +90,11 @@ public class CommentController : Controller
         }
 
         var taskId = comment.TaskId;
-        _context.Comments.Remove(comment);
-        await _context.SaveChangesAsync();
+        await _database.GetCollection<Comment>("Comments").DeleteOneAsync(c => c.Id == id);
 
         return RedirectToAction("Details", "Task", new { id = taskId });
     }
 }
+
+
 

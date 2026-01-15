@@ -1,8 +1,8 @@
-using Microsoft.EntityFrameworkCore;
-using TaskManager.Data;
+using Microsoft.AspNetCore.Identity;
+using MongoDB.Driver;
 using TaskManager.Models;
 using TaskManager.Models.Enums;
-
+using Microsoft.EntityFrameworkCore;
 namespace TaskManager.Services;
 
 /// <summary>
@@ -10,27 +10,41 @@ namespace TaskManager.Services;
 /// </summary>
 public class ProjectService : IProjectService
 {
-    private readonly ApplicationDbContext _context;
+    private readonly IMongoDatabase _database;
+    private readonly UserManager<ApplicationUser> _userManager;
     private readonly IHttpContextAccessor _httpContextAccessor;
 
-    public ProjectService(ApplicationDbContext context, IHttpContextAccessor httpContextAccessor)
+    public ProjectService(IMongoDatabase database, UserManager<ApplicationUser> userManager, IHttpContextAccessor httpContextAccessor)
     {
-        _context = context;
+        _database = database;
+        _userManager = userManager;
         _httpContextAccessor = httpContextAccessor;
     }
 
     public async Task<List<Project>> GetAllProjectsAsync()
     {
-        return await _context.Projects
-            .Include(p => p.Creator)
-            .Include(p => p.Manager)
-            .OrderByDescending(p => p.StartDate)
-            .ToListAsync();
+        var projects = await _database.GetCollection<Project>("Projects").Find(_ => true).SortByDescending(p => p.StartDate).ToListAsync();
+        await PopulateProjectUsersAsync(projects);
+        return projects;
+    }
+
+    private async Task PopulateProjectUsersAsync(IEnumerable<Project> projects)
+    {
+        var userIds = projects.Select(p => p.CreatorId).Concat(projects.Where(p => p.ManagerId != null).Select(p => p.ManagerId!)).Distinct().ToList();
+        var users = (await _userManager.Users.Where(u => userIds.Contains(u.Id)).ToListAsync()).ToDictionary(u => u.Id);
+        foreach (var project in projects)
+        {
+            project.Creator = users.GetValueOrDefault(project.CreatorId);
+            if (project.ManagerId != null)
+            {
+                project.Manager = users.GetValueOrDefault(project.ManagerId);
+            }
+        }
     }
 
     public async Task<List<Project>> GetProjectsByUserAsync(string userId)
     {
-        var user = await _context.Users.FindAsync(userId);
+        var user = await _userManager.FindByIdAsync(userId);
         if (user == null) return new List<Project>();
 
         // ADMIN and MANAGER can see all projects
@@ -40,48 +54,39 @@ public class ProjectService : IProjectService
         }
 
         // MEMBER can only see projects where they have assigned tasks
-        return await _context.Projects
-            .Include(p => p.Creator)
-            .Include(p => p.Manager)
-            .Where(p => p.Tasks.Any(t => t.AssignedUserId == userId))
-            .OrderByDescending(p => p.StartDate)
-            .ToListAsync();
+        var taskCollection = _database.GetCollection<TaskItem>("Tasks");
+        var taskProjectIds = await taskCollection.Find(t => t.AssignedUserId == userId).Project(t => t.ProjectId).ToListAsync();
+        var projects = await _database.GetCollection<Project>("Projects").Find(p => taskProjectIds.Contains(p.Id)).SortByDescending(p => p.StartDate).ToListAsync();
+        await PopulateProjectUsersAsync(projects);
+        return projects;
     }
 
     public async Task<Project?> GetProjectByIdAsync(Guid id)
     {
-        return await _context.Projects
-            .Include(p => p.Creator)
-            .Include(p => p.Manager)
-            .FirstOrDefaultAsync(p => p.Id == id);
+        var project = await _database.GetCollection<Project>("Projects").Find(p => p.Id == id).FirstOrDefaultAsync();
+        if (project != null) await PopulateProjectUsersAsync(new[] { project });
+        return project;
     }
 
     public async Task<Project> CreateProjectAsync(Project project)
     {
-        _context.Projects.Add(project);
-        await _context.SaveChangesAsync();
+        await _database.GetCollection<Project>("Projects").InsertOneAsync(project);
         return project;
     }
 
     public async Task UpdateProjectAsync(Project project)
     {
-        _context.Projects.Update(project);
-        await _context.SaveChangesAsync();
+        await _database.GetCollection<Project>("Projects").ReplaceOneAsync(p => p.Id == project.Id, project);
     }
 
     public async Task DeleteProjectAsync(Guid id)
     {
-        var project = await GetProjectByIdAsync(id);
-        if (project != null)
-        {
-            _context.Projects.Remove(project);
-            await _context.SaveChangesAsync();
-        }
+        await _database.GetCollection<Project>("Projects").DeleteOneAsync(p => p.Id == id);
     }
 
     public async Task<bool> CanUserAccessProjectAsync(string userId, Guid projectId)
     {
-        var user = await _context.Users.FindAsync(userId);
+        var user = await _userManager.FindByIdAsync(userId);
         if (user == null) return false;
 
         // ADMIN can access all projects
@@ -93,7 +98,7 @@ public class ProjectService : IProjectService
         // MANAGER can access all projects OR projects assigned to them
         if (user.Role == Role.MANAGER)
         {
-            var project = await _context.Projects.FindAsync(projectId);
+            var project = await _database.GetCollection<Project>("Projects").Find(p => p.Id == projectId).FirstOrDefaultAsync();
             if (project != null && project.ManagerId == userId)
             {
                 return true; // Manager is assigned to this project
@@ -102,8 +107,6 @@ public class ProjectService : IProjectService
         }
 
         // MEMBER can only access projects where they have assigned tasks
-        return await _context.Tasks
-            .AnyAsync(t => t.ProjectId == projectId && t.AssignedUserId == userId);
+        return await _database.GetCollection<TaskItem>("Tasks").Find(t => t.ProjectId == projectId && t.AssignedUserId == userId).AnyAsync();
     }
 }
-

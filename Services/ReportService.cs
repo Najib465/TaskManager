@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
-using TaskManager.Data;
+using Microsoft.AspNetCore.Identity;
+using MongoDB.Driver;
 using TaskManager.Models;
 using TaskManager.Models.Enums;
 using TaskStatus = TaskManager.Models.Enums.TaskStatus;
@@ -11,23 +11,20 @@ namespace TaskManager.Services;
 /// </summary>
 public class ReportService : IReportService
 {
-    private readonly ApplicationDbContext _context;
+    private readonly IMongoDatabase _database;
+    private readonly UserManager<ApplicationUser> _userManager;
 
-    public ReportService(ApplicationDbContext context)
+    public ReportService(IMongoDatabase database, UserManager<ApplicationUser> userManager)
     {
-        _context = context;
+        _database = database;
+        _userManager = userManager;
     }
 
     public async Task<Dictionary<TaskStatus, int>> GetTaskCountByStatusAsync(Guid? projectId = null)
     {
-        var query = _context.Tasks.AsQueryable();
+        var filter = projectId.HasValue ? Builders<TaskItem>.Filter.Eq(t => t.ProjectId, projectId.Value) : Builders<TaskItem>.Filter.Empty;
 
-        if (projectId.HasValue)
-        {
-            query = query.Where(t => t.ProjectId == projectId.Value);
-        }
-
-        var tasks = await query.ToListAsync();
+        var tasks = await _database.GetCollection<TaskItem>("Tasks").Find(filter).ToListAsync();
 
         var result = new Dictionary<TaskStatus, int>();
         foreach (TaskStatus status in Enum.GetValues<TaskStatus>())
@@ -42,24 +39,25 @@ public class ReportService : IReportService
     {
         var report = new Report
         {
+            Id = Guid.NewGuid(),
             Type = type,
             Period = period,
             GeneratedById = userId,
             GeneratedAt = DateTime.UtcNow
         };
 
-        _context.Reports.Add(report);
-        await _context.SaveChangesAsync();
+        await _database.GetCollection<Report>("Reports").InsertOneAsync(report);
         return report;
     }
 
     public async Task<List<Report>> GetReportsByUserAsync(string userId)
     {
-        return await _context.Reports
-            .Include(r => r.GeneratedBy)
-            .Where(r => r.GeneratedById == userId)
-            .OrderByDescending(r => r.GeneratedAt)
-            .ToListAsync();
+        var reports = await _database.GetCollection<Report>("Reports").Find(r => r.GeneratedById == userId).SortByDescending(r => r.GeneratedAt).ToListAsync();
+        var user = await _userManager.FindByIdAsync(userId);
+        foreach (var report in reports)
+        {
+            report.GeneratedBy = user;
+        }
+        return reports;
     }
 }
-

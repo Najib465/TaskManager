@@ -14,7 +14,7 @@ public class AuthController : Controller
 {
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly UserManager<ApplicationUser> _userManager;
-    private readonly RoleManager<IdentityRole> _roleManager;
+    private readonly RoleManager<IdentityRole> _roleManager; // <-- Utiliser IdentityRole standard
 
     public AuthController(
         SignInManager<ApplicationUser> signInManager,
@@ -54,7 +54,8 @@ public class AuthController : Controller
         // Only allow MANAGER or MEMBER roles for self-registration
         if (model.Role != Role.MANAGER && model.Role != Role.MEMBER)
         {
-            ModelState.AddModelError(nameof(model.Role), "Only MANAGER and MEMBER roles can be selected for registration. ADMIN accounts must be created by existing administrators.");
+            ModelState.AddModelError(nameof(model.Role),
+                "Only MANAGER and MEMBER roles can be selected for registration. ADMIN accounts must be created by existing administrators.");
             return View(model);
         }
 
@@ -62,7 +63,8 @@ public class AuthController : Controller
         var existingUser = await _userManager.FindByEmailAsync(model.Email);
         if (existingUser != null)
         {
-            ModelState.AddModelError(nameof(model.Email), "A user with this email already exists. Please use a different email or try logging in.");
+            ModelState.AddModelError(nameof(model.Email),
+                "A user with this email already exists. Please use a different email or try logging in.");
             return View(model);
         }
 
@@ -78,8 +80,7 @@ public class AuthController : Controller
         var roleName = model.Role.ToString();
         if (!await _roleManager.RoleExistsAsync(roleName))
         {
-            // Create the role if it doesn't exist
-            await _roleManager.CreateAsync(new IdentityRole(roleName));
+            await _roleManager.CreateAsync(new IdentityRole(roleName)); // <-- Utiliser IdentityRole standard
         }
 
         var result = await _userManager.CreateAsync(user, model.Password);
@@ -89,21 +90,19 @@ public class AuthController : Controller
             var roleResult = await _userManager.AddToRoleAsync(user, roleName);
             if (!roleResult.Succeeded)
             {
-                // If role assignment fails, log errors but still allow signup
                 foreach (var error in roleResult.Errors)
                 {
                     ModelState.AddModelError(string.Empty, $"Warning: Could not assign role - {error.Description}");
                 }
             }
 
-            // Automatically sign in the user
             await _signInManager.SignInAsync(user, isPersistent: false);
             
             TempData["Success"] = $"Account created successfully! Welcome, {model.Email}. You are logged in as {model.Role}.";
             return RedirectToAction("Index", "Project");
         }
 
-        // Add specific error messages for common issues
+        // Add specific error messages
         foreach (var error in result.Errors)
         {
             if (error.Code == "DuplicateUserName" || error.Code == "DuplicateEmail")
@@ -177,4 +176,3 @@ public class AuthController : Controller
         return RedirectToAction("Index", "Project");
     }
 }
-
